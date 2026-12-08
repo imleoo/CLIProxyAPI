@@ -271,6 +271,7 @@ routing:
     # Additional rounds apply to HTTP 403, 408, 429, 500, 502, 503, and 504 failures.
     # Individual credential/provider overrides take precedence; 0 disables additional
     # rounds, while an omitted or negative override inherits this global setting.
+    # Keep this low. Retrying hard on 429 is a machine-like pattern; see docs/account-ban-prevention.md.
     request-retry: 3
 
     # Maximum number of different credentials to try in each credential retry round
@@ -301,6 +302,7 @@ routing:
 requests:
   # Proxy URL. Supports socks5/http/https protocols. Example: socks5://user:pass@192.168.1.1:1080/
   # Per-entry proxy-url also supports "direct" or "none" to bypass both the global proxy-url and environment proxies explicitly.
+  # Use a stable egress in a supported region that matches the account's ToS country. See docs/account-ban-prevention.md.
   proxy-url: ""
   # Connection pooling has no global switch: it is enabled per api-key credential with
   # `connection-pool` on an api-keys entry (group level, overridable per key). See the
@@ -597,6 +599,8 @@ upstream:
     # system prompt replacement), so the original system prompt is passed through to Claude as-is.
     # Credential attributes and explicit per-key cloak modes override this shared default.
     # Default false keeps the per-client "auto" behavior (cloak only non-Claude-Code clients).
+    # Anthropic's Usage Policy (effective 2026-11-12) names "misrepresenting the product or client" as a violation.
+    # See docs/claude-ban-prevention.md.
     # API-key overrides use api-keys.claude[].keys[].cloak.mode.
     disable-claude-cloak-mode: false
 
@@ -633,8 +637,11 @@ upstream:
     # enabled, OS/arch are pinned to the values below and cached profiles remain constrained to
     # the same exact software baseline rather than learning newer client versions (unless the
     # credential resolves to cloak_mode: never, which preserves the confirmed caller's headers).
+    # NOTE: Anthropic's Usage Policy (effective 2026-11-12) names "misrepresenting the product or
+    # client being used" as a violation. The default values below are the Claude Code CLI disguise.
+    # Changing them is an operator decision; see docs/claude-ban-prevention.md.
     # header-defaults:
-    #   user-agent: "claude-cli/2.1.321 (external, cli)"
+    #   user-agent: "claude-cli/2.1.337 (external, cli)"
     #   package-version: "0.128.0"
     #   runtime-version: "v26.12.1"
     #   os: "MacOS"
@@ -1335,18 +1342,28 @@ oauth:
         #     credential: "secret"
 
       # Identifier (agent_name_hint and User-Agent prefix) for Sign in with ChatGPT (SIWC) OAuth and API requests.
+      # Default "CLIProxyAPI" is honest; changing it to impersonate the official Codex client is an
+      # operator decision with no measured effect. See docs/account-ban-prevention.md.
       signin-with-chatgpt-identifier: "CLIProxyAPI"
 
       # Default headers for Codex OAuth model requests.
       # These are used only for file-backed/OAuth Codex requests when the client
       # does not send the header. `user-agent` applies to HTTP and websocket requests;
       # `beta-features` only applies to websocket requests. They do not apply to api-keys.codex entries.
+      # NOTE: OpenAI's Usage Policy (effective 2026-11-20) requires prior approval for "model-access
+      # intermediary" services that let third parties reach OpenAI models. The default user-agent
+      # below is the Codex CLI disguise. Changing it is an operator decision; see
+      # docs/account-ban-prevention.md.
       # header-defaults:
       #   user-agent: "codex_cli_rs/0.114.0 (Mac OS 14.2.0; x86_64) vscode/1.111.0"
       #   beta-features: "multi_agent"
 
     # Antigravity provider behavior.
     antigravity:
+      # WARNING: do not use sensitive-words or sensitive-patterns-replace to push Claude Code or
+      # Agent SDK traffic through Antigravity. The upstream filter returns 429 for those
+      # system-prompt lines; stripping them does not make the traffic compliant and may still
+      # trigger a TOS ban. See docs/account-ban-prevention.md.
       # sensitive-words:              # optional: words to obfuscate with combining grapheme joiners (U+034F) in system instructions
       #   - "API"
       #   - "proxy"
@@ -1362,7 +1379,7 @@ oauth:
       #   idle-conn-timeout: "30s"    # idle keep-alive timeout (default: 30s, capped at 210s)
       #   max-idle-conns-per-host: 2  # max idle connections per host per credential (default: 2; <= 0 disables idle pooling)
       # tos-pause-window: "0"         # optional: pool-wide protective pause after the first 403 TOS_VIOLATION
-                                    # (default "0" = disabled; set a positive duration such as "6h" to enable pool-wide pause)
+                                    # (default "0" = disabled; set a positive duration such as "6h" to pause the whole Antigravity pool after the first 403 TOS_VIOLATION)
       # aicode-endpoint-mode: "v1internal" # optional: upstream inference protocol ("v1internal" | "auto" | "v1alpha")
                                          # (default "v1internal"; "auto" also requires an upstream migration or endpoint flag, not just auth/aicode scope)
                                          # ("v1alpha" prefers the v1alpha directory; authentication, permission, location, and quota denials never trigger directory fallback)
@@ -1371,7 +1388,7 @@ oauth:
       # These are trusted service-wide origins. Endpoint URLs in credential metadata are not used.
       # skip-refresh-on-tos-violation: false # optional: when true, skip periodic background OAuth /token refresh for Antigravity
                                              # credentials suspended with 403 TOS_VIOLATION to avoid flagged accounts refreshing over shared proxy IPs
-                                             # (default false preserves self-healing refresh; explicit manual force-refresh still works)
+                                             # (default false preserves self-healing refresh; set true to stop background refresh for credentials already suspended with 403 TOS_VIOLATION)
       # refresh-mode: proactive                 # lazy refreshes on demand instead of in the background
       # refresh-lead: 5m                        # optional lead before token expiry
       # gzip-request-min-bytes: -1              # -1 disables compression; 0 considers every generation body
